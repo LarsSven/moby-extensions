@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 	"gotest.tools/v3/assert"
 )
@@ -400,6 +401,49 @@ func TestDurationRoundTrip(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Assert(t, reply.Delay != nil)
 	assert.Equal(t, reply.Delay.AsDuration(), time.Duration(0))
+}
+
+func TestInvalidDurationRequests(t *testing.T) {
+	t.Parallel()
+	client := protogen.NewServiceClient(startConn(t, &provider{}))
+	for _, test := range []struct {
+		name  string
+		delay *durationpb.Duration
+		want  string
+	}{
+		{"nanos out of range", &durationpb.Duration{Nanos: 1_000_000_000}, "out-of-range nanos"},
+		{"mixed signs", &durationpb.Duration{Seconds: 1, Nanos: -1}, "different signs"},
+		{"protobuf overflow", &durationpb.Duration{Seconds: 315_576_000_001}, "exceeds +10000 years"},
+		{"Go seconds overflow", &durationpb.Duration{Seconds: 10_000_000_000}, "outside the time.Duration range"},
+		{"one nanosecond above Go max", &durationpb.Duration{Seconds: 9_223_372_036, Nanos: 854_775_808}, "outside the time.Duration range"},
+		{"one nanosecond below Go min", &durationpb.Duration{Seconds: -9_223_372_036, Nanos: -854_775_809}, "outside the time.Duration range"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reply, err := client.Unary(t.Context(), &protogen.Request{Delay: test.delay})
+			assert.Assert(t, reply == nil)
+			assert.Equal(t, status.Code(err), codes.InvalidArgument)
+			assert.ErrorContains(t, err, "Request.Delay")
+			assert.ErrorContains(t, err, test.want)
+		})
+	}
+
+	invalid := &durationpb.Duration{Seconds: 10_000_000_000}
+	_, err := client.Remove(t.Context(), &protogen.Request{Delay: invalid})
+	assert.Equal(t, status.Code(err), codes.InvalidArgument)
+	assert.ErrorContains(t, err, "Request.Delay")
+
+	download, err := client.Download(t.Context(), &protogen.Request{Delay: invalid})
+	assert.NilError(t, err)
+	_, err = download.Recv()
+	assert.Equal(t, status.Code(err), codes.InvalidArgument)
+	assert.ErrorContains(t, err, "Request.Delay")
+
+	upload, err := client.Upload(t.Context())
+	assert.NilError(t, err)
+	assert.NilError(t, upload.Send(&protogen.Chunk{Timing: &protogen.Timing{Delay: invalid}}))
+	_, err = upload.CloseAndRecv()
+	assert.Equal(t, status.Code(err), codes.InvalidArgument)
+	assert.ErrorContains(t, err, "Timing.Delay")
 }
 
 func TestDirectAndRemoteParity(t *testing.T) {

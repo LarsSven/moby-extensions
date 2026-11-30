@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"gotest.tools/v3/assert"
 )
 
@@ -124,4 +125,71 @@ func TestClientStreamingTransportBoundary(t *testing.T) {
 		assert.Equal(t, stream.ctx.Err(), context.Canceled)
 		assert.NilError(t, parent.Err())
 	})
+}
+
+type durationReplyConn struct {
+	reply   proto.Message
+	sendErr error
+}
+
+func (c durationReplyConn) Invoke(_ context.Context, _ string, _, out any, _ ...grpc.CallOption) error {
+	proto.Merge(out.(proto.Message), c.reply)
+	return nil
+}
+
+func (c durationReplyConn) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) {
+	return &durationReplyStream{reply: c.reply, sendErr: c.sendErr}, nil
+}
+
+type durationReplyStream struct {
+	grpc.ClientStream
+	reply   proto.Message
+	sendErr error
+}
+
+func (s *durationReplyStream) SendMsg(any) error { return s.sendErr }
+func (s *durationReplyStream) CloseSend() error  { return nil }
+
+func (s *durationReplyStream) RecvMsg(out any) error {
+	if s.reply == nil {
+		return io.EOF
+	}
+	proto.Merge(out.(proto.Message), s.reply)
+	s.reply = nil
+	return nil
+}
+
+func TestInvalidDurationReplies(t *testing.T) {
+	t.Parallel()
+	invalid := &durationpb.Duration{Seconds: 10_000_000_000}
+	client := protogen.NewClient(durationReplyConn{reply: &protogen.Reply{Delay: invalid}})
+	reply, err := client.Unary(t.Context(), &contract.Request{})
+	assert.Assert(t, reply == nil)
+	assert.ErrorContains(t, err, "Reply.Delay: duration")
+
+	client = protogen.NewClient(durationReplyConn{
+		reply: &protogen.Chunk{Timing: &protogen.Timing{Delay: invalid}},
+	})
+	sink := &sink{}
+	err = client.Download(t.Context(), &contract.Request{}, sink)
+	assert.ErrorContains(t, err, "Timing.Delay: duration")
+	assert.Equal(t, len(sink.values), 0)
+
+	for _, test := range []struct {
+		name    string
+		sendErr error
+	}{
+		{name: "source EOF"},
+		{name: "send EOF", sendErr: io.EOF},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := protogen.NewClient(durationReplyConn{
+				reply:   &protogen.Reply{Timings: []*protogen.Timing{{Delay: invalid}}},
+				sendErr: test.sendErr,
+			})
+			reply, err := client.Upload(t.Context(), &source{values: []*contract.Chunk{{}}, last: io.EOF})
+			assert.Assert(t, reply == nil)
+			assert.ErrorContains(t, err, "Timing.Delay: duration")
+		})
+	}
 }

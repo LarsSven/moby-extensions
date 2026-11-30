@@ -84,7 +84,7 @@ func TestSingleMessageField(t *testing.T) {
 	src := string(wire)
 	assert.Check(t, strings.Contains(src, "out.Nested = nestedToProto(in.Nested)"),
 		"wire should convert the single message to proto by pointer:\n%s", src)
-	assert.Check(t, strings.Contains(src, "out.Nested = nestedFromProto(in.GetNested())"),
+	assert.Check(t, strings.Contains(src, "out.Nested, err = nestedFromProto(in.GetNested())"),
 		"wire should convert the single message from proto by pointer:\n%s", src)
 }
 

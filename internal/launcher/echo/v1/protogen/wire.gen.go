@@ -11,6 +11,8 @@ import (
 	mobyextcontract "github.com/moby/extensions/internal/launcher/echo/v1"
 	serverpoint "github.com/moby/extensions/serverpoint"
 	grpc "google.golang.org/grpc"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 )
 
 // serviceName is the point's fully-qualified gRPC service name.
@@ -104,7 +106,12 @@ type grpcServer struct {
 }
 
 func (s *grpcServer) Echo(ctx context.Context, req *EchoRequest) (*EchoResponse, error) {
-	resp, err := s.impl.Echo(ctx, echoRequestFromProto(req))
+	request, err := echoRequestFromProto(req)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	resp, err := s.impl.Echo(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +127,7 @@ func (c *grpcClient) Echo(ctx context.Context, req *mobyextcontract.EchoRequest)
 	if err != nil {
 		return nil, err
 	}
-	return echoResponseFromProto(resp), nil
+	return echoResponseFromProto(resp)
 }
 
 func echoRequestToProto(in *mobyextcontract.EchoRequest) *EchoRequest {
@@ -132,13 +139,13 @@ func echoRequestToProto(in *mobyextcontract.EchoRequest) *EchoRequest {
 	return out
 }
 
-func echoRequestFromProto(in *EchoRequest) *mobyextcontract.EchoRequest {
+func echoRequestFromProto(in *EchoRequest) (*mobyextcontract.EchoRequest, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.EchoRequest{}
 	out.Message = in.GetMessage()
-	return out
+	return out, nil
 }
 
 func echoResponseToProto(in *mobyextcontract.EchoResponse) *EchoResponse {
@@ -150,11 +157,11 @@ func echoResponseToProto(in *mobyextcontract.EchoResponse) *EchoResponse {
 	return out
 }
 
-func echoResponseFromProto(in *EchoResponse) *mobyextcontract.EchoResponse {
+func echoResponseFromProto(in *EchoResponse) (*mobyextcontract.EchoResponse, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.EchoResponse{}
 	out.Message = in.GetMessage()
-	return out
+	return out, nil
 }
