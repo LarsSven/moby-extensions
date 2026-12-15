@@ -8,6 +8,8 @@ import (
 	context "context"
 	mobyextcontract "github.com/moby/extensions/sdk/sdkapi"
 	grpc "google.golang.org/grpc"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 )
 
 // serviceName is the contract's fully-qualified gRPC service name.
@@ -120,7 +122,12 @@ type grpcServer struct {
 }
 
 func (s *grpcServer) Describe(ctx context.Context, req *DescribeRequest) (*DescribeResponse, error) {
-	resp, err := s.impl.Describe(ctx, describeRequestFromProto(req))
+	request, err := describeRequestFromProto(req)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	resp, err := s.impl.Describe(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +135,12 @@ func (s *grpcServer) Describe(ctx context.Context, req *DescribeRequest) (*Descr
 }
 
 func (s *grpcServer) Initialize(ctx context.Context, req *InitializeRequest) (*InitializeResponse, error) {
-	resp, err := s.impl.Initialize(ctx, initializeRequestFromProto(req))
+	request, err := initializeRequestFromProto(req)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	resp, err := s.impl.Initialize(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +156,7 @@ func (c *grpcClient) Describe(ctx context.Context, req *mobyextcontract.Describe
 	if err != nil {
 		return nil, err
 	}
-	return describeResponseFromProto(resp), nil
+	return describeResponseFromProto(resp)
 }
 
 func (c *grpcClient) Initialize(ctx context.Context, req *mobyextcontract.InitializeRequest) (*mobyextcontract.InitializeResponse, error) {
@@ -152,7 +164,7 @@ func (c *grpcClient) Initialize(ctx context.Context, req *mobyextcontract.Initia
 	if err != nil {
 		return nil, err
 	}
-	return initializeResponseFromProto(resp), nil
+	return initializeResponseFromProto(resp)
 }
 
 func declarationToProto(in *mobyextcontract.Declaration) *Declaration {
@@ -175,24 +187,36 @@ func declarationToProto(in *mobyextcontract.Declaration) *Declaration {
 	return out
 }
 
-func declarationFromProto(in *Declaration) *mobyextcontract.Declaration {
+func declarationFromProto(in *Declaration) (*mobyextcontract.Declaration, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.Declaration{}
 	out.ID = in.GetId()
 	for _, e := range in.GetProviders() {
-		out.Providers = append(out.Providers, *pointDeclarationFromProto(e))
+		item, err := pointDeclarationFromProto(e)
+		if err != nil {
+			return nil, err
+		}
+		out.Providers = append(out.Providers, *item)
 	}
 	for _, e := range in.GetDependencies() {
-		out.Dependencies = append(out.Dependencies, *dependencyFromProto(e))
+		item, err := dependencyFromProto(e)
+		if err != nil {
+			return nil, err
+		}
+		out.Dependencies = append(out.Dependencies, *item)
 	}
 	out.Conflicts = in.GetConflicts()
 	out.OfferedPoints = in.GetOfferedPoints()
 	for _, e := range in.GetProviderServices() {
-		out.ProviderServices = append(out.ProviderServices, *providerServicesFromProto(e))
+		item, err := providerServicesFromProto(e)
+		if err != nil {
+			return nil, err
+		}
+		out.ProviderServices = append(out.ProviderServices, *item)
 	}
-	return out
+	return out, nil
 }
 
 func dependencyToProto(in *mobyextcontract.Dependency) *Dependency {
@@ -206,15 +230,15 @@ func dependencyToProto(in *mobyextcontract.Dependency) *Dependency {
 	return out
 }
 
-func dependencyFromProto(in *Dependency) *mobyextcontract.Dependency {
+func dependencyFromProto(in *Dependency) (*mobyextcontract.Dependency, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.Dependency{}
 	out.Point = in.GetPoint()
 	out.Extension = in.GetExtension()
 	out.Optional = in.GetOptional()
-	return out
+	return out, nil
 }
 
 func describeRequestToProto(in *mobyextcontract.DescribeRequest) *DescribeRequest {
@@ -225,12 +249,12 @@ func describeRequestToProto(in *mobyextcontract.DescribeRequest) *DescribeReques
 	return out
 }
 
-func describeRequestFromProto(in *DescribeRequest) *mobyextcontract.DescribeRequest {
+func describeRequestFromProto(in *DescribeRequest) (*mobyextcontract.DescribeRequest, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.DescribeRequest{}
-	return out
+	return out, nil
 }
 
 func describeResponseToProto(in *mobyextcontract.DescribeResponse) *DescribeResponse {
@@ -242,13 +266,17 @@ func describeResponseToProto(in *mobyextcontract.DescribeResponse) *DescribeResp
 	return out
 }
 
-func describeResponseFromProto(in *DescribeResponse) *mobyextcontract.DescribeResponse {
+func describeResponseFromProto(in *DescribeResponse) (*mobyextcontract.DescribeResponse, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.DescribeResponse{}
-	out.Declaration = declarationFromProto(in.GetDeclaration())
-	return out
+	var err error
+	out.Declaration, err = declarationFromProto(in.GetDeclaration())
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func initializeRequestToProto(in *mobyextcontract.InitializeRequest) *InitializeRequest {
@@ -259,12 +287,12 @@ func initializeRequestToProto(in *mobyextcontract.InitializeRequest) *Initialize
 	return out
 }
 
-func initializeRequestFromProto(in *InitializeRequest) *mobyextcontract.InitializeRequest {
+func initializeRequestFromProto(in *InitializeRequest) (*mobyextcontract.InitializeRequest, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.InitializeRequest{}
-	return out
+	return out, nil
 }
 
 func initializeResponseToProto(in *mobyextcontract.InitializeResponse) *InitializeResponse {
@@ -275,12 +303,12 @@ func initializeResponseToProto(in *mobyextcontract.InitializeResponse) *Initiali
 	return out
 }
 
-func initializeResponseFromProto(in *InitializeResponse) *mobyextcontract.InitializeResponse {
+func initializeResponseFromProto(in *InitializeResponse) (*mobyextcontract.InitializeResponse, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.InitializeResponse{}
-	return out
+	return out, nil
 }
 
 func pointDeclarationToProto(in *mobyextcontract.PointDeclaration) *PointDeclaration {
@@ -292,13 +320,13 @@ func pointDeclarationToProto(in *mobyextcontract.PointDeclaration) *PointDeclara
 	return out
 }
 
-func pointDeclarationFromProto(in *PointDeclaration) *mobyextcontract.PointDeclaration {
+func pointDeclarationFromProto(in *PointDeclaration) (*mobyextcontract.PointDeclaration, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.PointDeclaration{}
 	out.ID = in.GetId()
-	return out
+	return out, nil
 }
 
 func providerServicesToProto(in *mobyextcontract.ProviderServices) *ProviderServices {
@@ -311,12 +339,12 @@ func providerServicesToProto(in *mobyextcontract.ProviderServices) *ProviderServ
 	return out
 }
 
-func providerServicesFromProto(in *ProviderServices) *mobyextcontract.ProviderServices {
+func providerServicesFromProto(in *ProviderServices) (*mobyextcontract.ProviderServices, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.ProviderServices{}
 	out.Point = in.GetPoint()
 	out.Services = in.GetServices()
-	return out
+	return out, nil
 }

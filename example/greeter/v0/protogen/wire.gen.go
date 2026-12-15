@@ -11,6 +11,8 @@ import (
 	mobyextcontract "github.com/moby/extensions/example/greeter/v0"
 	serverpoint "github.com/moby/extensions/serverpoint"
 	grpc "google.golang.org/grpc"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 )
 
 // serviceName is the point's fully-qualified gRPC service name.
@@ -102,7 +104,12 @@ type grpcServer struct {
 }
 
 func (s *grpcServer) Greet(ctx context.Context, req *HelloRequest) (*HelloReply, error) {
-	resp, err := s.impl.Greet(ctx, helloRequestFromProto(req))
+	request, err := helloRequestFromProto(req)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	resp, err := s.impl.Greet(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +125,7 @@ func (c *grpcClient) Greet(ctx context.Context, req *mobyextcontract.HelloReques
 	if err != nil {
 		return nil, err
 	}
-	return helloReplyFromProto(resp), nil
+	return helloReplyFromProto(resp)
 }
 
 func helloReplyToProto(in *mobyextcontract.HelloReply) *HelloReply {
@@ -130,13 +137,13 @@ func helloReplyToProto(in *mobyextcontract.HelloReply) *HelloReply {
 	return out
 }
 
-func helloReplyFromProto(in *HelloReply) *mobyextcontract.HelloReply {
+func helloReplyFromProto(in *HelloReply) (*mobyextcontract.HelloReply, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.HelloReply{}
 	out.Message = in.GetMessage()
-	return out
+	return out, nil
 }
 
 func helloRequestToProto(in *mobyextcontract.HelloRequest) *HelloRequest {
@@ -148,11 +155,11 @@ func helloRequestToProto(in *mobyextcontract.HelloRequest) *HelloRequest {
 	return out
 }
 
-func helloRequestFromProto(in *HelloRequest) *mobyextcontract.HelloRequest {
+func helloRequestFromProto(in *HelloRequest) (*mobyextcontract.HelloRequest, error) {
 	if in == nil {
-		return nil
+		return nil, nil
 	}
 	out := &mobyextcontract.HelloRequest{}
 	out.Name = in.GetName()
-	return out
+	return out, nil
 }

@@ -5,6 +5,7 @@ package contract
 
 import (
 	"context"
+	"time"
 
 	ext "github.com/moby/extensions"
 	stream "github.com/moby/extensions/stream"
@@ -20,16 +21,24 @@ type Service interface {
 }
 
 type Request struct {
-	Value int32 `pb:"1"`
+	Value int32         `pb:"1"`
+	Delay time.Duration `pb:"2"`
 }
 
 type Chunk struct {
-	Value int32  `pb:"1"`
-	Data  []byte `pb:"2"`
+	Value  int32   `pb:"1"`
+	Data   []byte  `pb:"2"`
+	Timing *Timing `pb:"3"`
 }
 
 type Reply struct {
-	Values []int32 `pb:"1"`
+	Values  []int32       `pb:"1"`
+	Delay   time.Duration `pb:"2"`
+	Timings []Timing      `pb:"3"`
+}
+
+type Timing struct {
+	Delay time.Duration `pb:"1"`
 }
 
 type AlternateReply struct {
